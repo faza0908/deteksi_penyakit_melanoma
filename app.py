@@ -18,7 +18,7 @@ from PIL import Image
 from heatmap_utils import overlay_heatmap, IMG_SIZE
 
 LABELS = ["Benign", "Malignant"]
-ARCHS = ["ResNet50", "EfficientNetB0"]   # VGG16 tidak dideploy: berkas bobot terlalu besar untuk Streamlit Cloud
+ARCHS = ["VGG16", "ResNet50", "EfficientNetB0"]   # VGG16 = model terbaik (±110 MB, wajib Git LFS)
 MODEL_DIR = "models"
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -29,9 +29,12 @@ PREPROCESS = T.Compose([
 ])
 
 
-def _head(in_features):
-    return nn.Sequential(nn.Dropout(0.4), nn.Linear(in_features, 256), nn.ReLU(),
-                         nn.Dropout(0.3), nn.Linear(256, 2))
+def _head(in_features, num_classes=2):
+    """Classifier head 3 lapis, identik dengan build_classifier_head() di notebook pelatihan."""
+    return nn.Sequential(
+        nn.Dropout(0.4), nn.Linear(in_features, 512), nn.BatchNorm1d(512), nn.ReLU(),
+        nn.Dropout(0.3), nn.Linear(512, 128), nn.BatchNorm1d(128), nn.ReLU(),
+        nn.Linear(128, num_classes))
 
 
 def build_model(arch):
@@ -46,7 +49,7 @@ def build_model(arch):
         target = lambda net: net.features[-1]
     elif arch == "VGG16":
         m = models.vgg16(weights=None)
-        m.classifier[6] = _head(m.classifier[6].in_features)
+        m.classifier = _head(m.classifier[0].in_features)   # seluruh classifier diganti (25088 -> 512 -> 128 -> 2)
         target = lambda net: net.features[-2]   # ReLU setelah konvolusi terakhir
     else:
         raise ValueError(arch)
@@ -116,7 +119,7 @@ st.title("Klasifikasi Melanoma pada Citra Dermoskopik")
 st.caption("CNN dengan transfer learning dan fine-tuning dua tahap. Penjelasan keputusan menggunakan Grad-CAM.")
 
 st.sidebar.header("Pengaturan")
-arch = st.sidebar.selectbox("Arsitektur model", ARCHS, index=1)
+arch = st.sidebar.selectbox("Arsitektur model", ARCHS, index=0)
 target_choice = st.sidebar.radio("Kelas target Grad-CAM", ["Kelas prediksi", "Benign", "Malignant"])
 alpha = st.sidebar.slider("Transparansi heatmap", 0.1, 0.9, 0.45, 0.05)
 
